@@ -145,9 +145,9 @@ td input{width:96px;padding:4px;font-size:14px}
     <div id="camBig" class="mut" style="margin-top:8px;font-size:18px;font-weight:700">Đã chấm: 0 bài</div>
     <div id="cam" style="margin-top:10px"><video id="vid" playsinline muted></video><canvas id="ovl"></canvas><div id="camstate">Camera đang tắt</div></div>
     <div id="camDiag" class="mut" style="display:none;margin-top:8px"></div>
-    <div class="row" style="margin-top:8px"><button class="b sec" id="camShot" disabled>Chụp tay (không cần dùng)</button><span id="camLM" class="mut"></span></div>
+    <div class="row" style="margin-top:8px"><button class="b sec" id="camShot" disabled>Chụp tay (không cần dùng)</button><button class="b sec" id="camTorch" style="display:none">Bật đèn</button><span id="camLM" class="mut"></span></div>
     <input type="checkbox" id="camAuto" checked style="display:none">
-    <p class="mut">Chế độ tự động: mở camera là máy tự tìm phiếu, tự chấm khi phiếu đứng yên, kêu một tiếng rồi chờ phiếu tiếp theo, không cần bấm nút chụp. Đặt phiếu thẳng, đủ sáng, thấy rõ 4 ô vuông đen ở 4 góc. Có thể quay sẵn một đoạn video lần lượt từng phiếu rồi chọn "Chấm từ video quay sẵn".</p>
+    <p class="mut">Chế độ tự động: mở camera là máy tự tìm phiếu, tự chấm khi phiếu đứng yên, kêu một tiếng rồi chờ phiếu tiếp theo, không cần bấm nút chụp. Đặt phiếu thẳng, đủ sáng, thấy rõ 4 ô vuông đen ở 4 góc. Cầm máy cách phiếu khoảng 25 đến 35 cm cho tờ phiếu chiếm gần hết khung hình; nếu hình mờ, giữ yên một chút cho máy lấy nét. Phòng tối thì bấm "Bật đèn" (nếu máy có). Có thể quay sẵn một đoạn video lần lượt từng phiếu rồi chọn "Chấm từ video quay sẵn".</p>
   </div>
 <div class="card last" id="lastCard"><div class="mut">Chưa có bài nào.</div></div>
 </section>
@@ -375,11 +375,12 @@ td input{width:96px;padding:4px;font-size:14px}
 
   /* ---------- tim 4 o vuong goc ---------- */
   function findCorners(gray, w, h, quick) {
-    var PS = [[1400, 0.62, 0.07], [1400, 0.75, 0.05], [2000, 0.62, 0.07], [1000, 0.55, 0.1], [1400, 0.5, 0.04], [2400, 0.7, 0.05]];
-    for (var i = 0; i < PS.length; i++) {
-      var r = findCornersOnce(gray, w, h, quick, quick ? Math.min(PS[i][0], 800) : PS[i][0], PS[i][1], PS[i][2]);
+    var PS = [[1400, 0.62, 0.07], [1400, 0.75, 0.05], [2000, 0.62, 0.07], [1000, 0.55, 0.1], [1400, 0.5, 0.04], [2400, 0.7, 0.05], [1400, 0.85, 0.06]];
+    var QS = [[800, 0.62, 0.07], [800, 0.75, 0.05], [800, 0.85, 0.06], [800, 0.55, 0.1], [800, 0.7, 0.035]];
+    var L = quick ? QS : PS;
+    for (var i = 0; i < L.length; i++) {
+      var r = findCornersOnce(gray, w, h, quick, L[i][0], L[i][1], L[i][2]);
       if (r) return r;
-      if (quick && i >= 2) break;
     }
     return null;
   }
@@ -425,13 +426,13 @@ td input{width:96px;padding:4px;font-size:14px}
       }
       var side = Math.sqrt(ref.area), dim = ratio < 1 ? (wTop + wBot) / 2 : (hL + hR) / 2, rel = side / dim;
       if (rel < 0.027 || rel > 0.05) return null;
-      if (side * k < 0.008 * long) return null;
+      if (side * k < 0.0045 * long) return null;
       return { pts: pts.map(function (p) { return [p.cx * k + (k - 1) / 2, p.cy * k + (k - 1) / 2]; }), sidePx: side * k, inferred: inferredIdx };
     }
     for (i = 0; i < cands.length && i < 40; i++) {
       var ref = cands[i], grp = [];
       for (var j = 0; j < cands.length; j++)
-        if (cands[j].area > ref.area * 0.55 && cands[j].area < ref.area * 1.8) grp.push(cands[j]);
+        if (cands[j].area > ref.area * 0.33 && cands[j].area < ref.area * 3) grp.push(cands[j]);
       if (grp.length < 3) continue;
       var tl = grp[0], tr = grp[0], br = grp[0], bl = grp[0];
       for (j = 1; j < grp.length; j++) {
@@ -504,19 +505,28 @@ td input{width:96px;padding:4px;font-size:14px}
 
   // tim tam o vuong (goc/neo) trong cua so anh chuan hoa; white tinh cuc bo
   function findSquare(W, cx, cy, sizeMm, winMm) {
+    return findSquare1(W, cx, cy, sizeMm, winMm, false) || findSquare1(W, cx, cy, sizeMm, winMm, true);
+  }
+  function findSquare1(W, cx, cy, sizeMm, winMm, soft) {
     var cxp = cx * S, cyp = cy * S, wp = Math.round(winMm * S);
     var x0 = Math.max(0, Math.round(cxp - wp)), x1 = Math.min(W.w, Math.round(cxp + wp));
     var y0 = Math.max(0, Math.round(cyp - wp)), y1 = Math.min(W.h, Math.round(cyp + wp));
     var ww = x1 - x0, hh = y1 - y0;
     if (ww < 4 || hh < 4) return null;
     var white = percentileRegion(W.g, W.w, x0, y0, x1, y1, 0.9, 1), thr = white * 0.55;
+    if (soft) { // anh mo / tuong phan thap: nguong o giua muc toi cua o vuong va nen giay
+      var fr = Math.max(0.004, Math.min(0.2, 0.35 * sizeMm * sizeMm / (4 * winMm * winMm)));
+      var dk = percentileRegion(W.g, W.w, x0, y0, x1, y1, fr, 1);
+      if (white - dk < 0.22 * white || white - dk < 25) return null;
+      thr = (dk + white) / 2;
+    }
     var m = new Uint8Array(ww * hh);
     for (var y = 0; y < hh; y++) for (var x = 0; x < ww; x++) m[y * ww + x] = W.g[(y0 + y) * W.w + x0 + x] < thr ? 1 : 0;
     var exp = sizeMm * sizeMm * S * S;
     var comps = components(m, ww, hh, exp * 0.45, exp * 1.9), best = null, bd = 1e9;
     for (var i = 0; i < comps.length; i++) {
       var c = comps[i], bw = c.maxx - c.minx + 1, bh = c.maxy - c.miny + 1;
-      if (!squareLike(c) || bw / bh > 1.5 || bw / bh < 0.67 || c.area / (bw * bh) < 0.85) continue;
+      if (!squareLike(c) || bw / bh > 1.5 || bw / bh < 0.67 || c.area / (bw * bh) < (soft ? 0.72 : 0.85)) continue;
       if (c.minx <= 0 || c.miny <= 0 || c.maxx >= ww - 1 || c.maxy >= hh - 1) continue;
       var d = Math.hypot(c.cx + x0 - cxp, c.cy + y0 - cyp);
       if (d < bd) { bd = d; best = { x: (c.cx + x0 + 0.5) / S, y: (c.cy + y0 + 0.5) / S, area: c.area }; }
@@ -551,12 +561,21 @@ td input{width:96px;padding:4px;font-size:14px}
     var tot = 0, got = 0;
     for (var i = 0; i < L.length; i++) {
       var l = L[i]; if (l.kind === 'c' && l.ci === skipCi) continue;
-      var p = applyH(H, l.x, l.y), r = Math.max(3, Math.round(3 * ppm)), st = Math.max(1, Math.round(r / 6)), mn = 255, sum = 0, n = 0;
+      var p = applyH(H, l.x, l.y);
       tot += l.w;
-      for (var y = Math.round(p[1]) - r; y <= p[1] + r; y += st) for (var x = Math.round(p[0]) - r; x <= p[0] + r; x += st) {
-        if (x < 0 || y < 0 || x >= w || y >= h) continue; var g = gray[y * w + x]; if (g < mn) mn = g; sum += g; n++;
+      // o giua o vuong so voi nen giay xung quanh (phan vi 85), on dinh khi anh mo hoac thieu sang
+      var rc = Math.max(1, 0.25 * l.size * ppm), rw = Math.max(4, (l.size + 2) * ppm), cs = 0, cn = 0, hist = [], x, y;
+      var stc = Math.max(1, Math.round(rc / 3)), stw = Math.max(1, Math.round(rw / 8));
+      for (y = Math.round(p[1] - rc); y <= p[1] + rc; y += stc) for (x = Math.round(p[0] - rc); x <= p[0] + rc; x += stc) {
+        if (x < 0 || y < 0 || x >= w || y >= h) continue; cs += gray[y * w + x]; cn++;
       }
-      if (n && mn < 0.5 * (sum / n)) got += l.w;
+      for (y = Math.round(p[1] - rw); y <= p[1] + rw; y += stw) for (x = Math.round(p[0] - rw); x <= p[0] + rw; x += stw) {
+        if (x < 0 || y < 0 || x >= w || y >= h) continue; hist.push(gray[y * w + x]);
+      }
+      if (!cn || hist.length < 8) continue;
+      hist.sort(function (a, b) { return a - b; });
+      var wh = hist[Math.floor(hist.length * 0.85)], c0 = cs / cn;
+      if (wh > 20 && c0 < 0.72 * wh) got += l.w;
     }
     return tot ? got / tot : 0;
   }
@@ -568,7 +587,7 @@ td input{width:96px;padding:4px;font-size:14px}
     var found = findCorners(gray, w, h, false);
     if (!found) { res.reason = 'Không tìm thấy 4 ô vuông đen ở góc phiếu (cần thấy ít nhất 3 góc)'; return res; }
     var cc = SPEC.corner.centers, LM = landmarks(), i;
-    var best = null;
+    var best = null, second = 0;
     for (var k = 0; k < 4; k++) {
       var src = [], dst = [];
       for (i = 0; i < 4; i++) { src.push(cc[i]); dst.push(found.pts[(i + k) % 4]); }
@@ -576,9 +595,9 @@ td input{width:96px;padding:4px;font-size:14px}
       if (!H) continue;
       var infCi = found.inferred >= 0 ? ((found.inferred - k) % 4 + 4) % 4 : -1;
       var sc = landmarkScore(gray, w, h, H, LM, infCi);
-      if (!best || sc > best.sc) best = { sc: sc, H: H, k: k, infCi: infCi };
+      if (!best || sc > best.sc) { second = best ? best.sc : second; best = { sc: sc, H: H, k: k, infCi: infCi }; } else if (sc > second) second = sc;
     }
-    if (!best || best.sc < 0.35) { res.reason = 'Không nhận ra chiều của phiếu (thiếu ô vuông định hướng)'; return res; }
+    if (!best || best.sc < 0.35 || best.sc - second < 0.1) { res.reason = 'Không nhận ra chiều của phiếu (thiếu ô vuông định hướng)'; return res; }
     res.orientScore = best.sc;
     var H1 = best.H, W = null, white = 200, obs = 0, nCorner = 0, nAnch = 0, rms = 0;
     var WM = [2.5, 1.8, 1.3, 1.0];
@@ -653,6 +672,27 @@ td input{width:96px;padding:4px;font-size:14px}
       var wh = Math.max(lw, 60);
       var dk = 1 - (s / n) / wh;
       dark[i] = dk < 0 ? 0 : dk > 1 ? 1 : dk;
+    }
+    // do den cua cac o neo in san (cung co voi o tron): anh qua mo/thieu sang thi khong cham de tranh doc sai
+    var ad = [];
+    for (i = 0; i < SPEC.blocks.length; i++) {
+      var bk = SPEC.blocks[i], shb = blkShift[bk.name];
+      for (var a2 = 0; a2 < bk.anchors.length; a2++) {
+        var acx = (bk.anchors[a2][0] + shb.dx) * S, acy = (bk.anchors[a2][1] + shb.dy) * S, as = 0, an2 = 0;
+        for (var ay = Math.floor(acy - rin); ay <= Math.ceil(acy + rin); ay++)
+          for (var ax = Math.floor(acx - rin); ax <= Math.ceil(acx + rin); ax++) {
+            var aex = ax + 0.5 - acx, aey = ay + 0.5 - acy;
+            if (aex * aex + aey * aey <= r2 && ax >= 0 && ay >= 0 && ax < W.w && ay < W.h) { as += W.g[ay * W.w + ax]; an2++; }
+          }
+        var alw = percentileRegion(W.g, W.w, Math.round(acx - 3.6 * S), Math.round(acy - 3.6 * S), Math.min(W.w, Math.round(acx + 3.6 * S)), Math.min(W.h, Math.round(acy + 3.6 * S)), 0.85, 2);
+        if (an2) ad.push(1 - (as / an2) / Math.max(alw, 60));
+      }
+    }
+    ad.sort(function (p, q) { return p - q; });
+    res.anchorDark = ad.length ? ad[Math.floor(ad.length / 2)] : 0;
+    if (ad.length && res.anchorDark < 0.42) {
+      res.reason = anchFound < anchTotal * 0.6 ? 'Các ô neo không khớp: ảnh mờ, phiếu cong hoặc không đúng mẫu phiếu. Chụp lại rõ hơn hoặc kiểm tra mẫu phiếu' : 'Ảnh mờ hoặc thiếu sáng, chưa đủ rõ để chấm chắc chắn. Đưa phiếu gần hơn, giữ yên cho máy lấy nét, thêm đèn';
+      res.warped = W; return res;
     }
     res.dark = dark; res.shift = blkShift; res.white = white; res.warped = W; res.ok = true; res.ms = Date.now() - t0;
     res.corners = found.pts;
@@ -1097,7 +1137,7 @@ function thumbOf(W) {
 function addResult(img, src) {
   var t = curTpl(); OMR.setSpec(t.spec);
   var res = OMR.readSheet(img), r = { id: st.nextId++, src: src, time: Date.now(), tpl: t.id };
-  if (res.ok) { var mm = tplMismatch(img, res, t); if (mm) { res.ok = false; res.reason = mm; } }
+  if (res.ok || res.warped) { var mm = tplMismatch(img, res.anchors ? res : { anchors: '0/1' }, t); if (mm) { res.ok = false; res.reason = mm; } }
   if (!res.ok) { r.err = res.reason; if (res.warped) r.thumb = thumbOf(res.warped); st.results.push(r); save(); return r; }
   r.dark = Array.prototype.map.call(res.dark, function (v) { return Math.round(v * 100) / 100; });
   r.thumb = thumbOf(res.warped); r.warn = res.warnings;
@@ -1229,10 +1269,20 @@ async function startCam() {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
   } catch (e) { camMsg('Không bật được camera: ' + e.message + '. Hãy cho phép camera trong trình duyệt, hoặc dùng "Chấm từ video quay sẵn".'); $('camDiag').style.display = 'block'; return; }
   vid.srcObject = stream; await vid.play().catch(function () {}); $('camStart').textContent = 'Tắt camera';
+  try {
+    var trk = stream.getVideoTracks()[0], cap = trk.getCapabilities ? trk.getCapabilities() : {};
+    if (cap.focusMode && cap.focusMode.indexOf('continuous') >= 0) trk.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function () {});
+    $('camTorch').style.display = cap.torch ? '' : 'none';
+  } catch (e) {}
   $('camShot').disabled = false; getWake();
   cooling = false; stable = 0; prev = null; camMsg('Đưa phiếu vào khung, máy tự chấm'); timer = setInterval(tick, 400);
 }
 $('camStart').onclick = function () { if (stream || vidMode) stopCam(); else startCam(); };
+var torchOn = false;
+$('camTorch').onclick = function () {
+  if (!stream) return; var trk = stream.getVideoTracks()[0], want = !torchOn;
+  trk.applyConstraints({ advanced: [{ torch: want }] }).then(function () { torchOn = want; $('camTorch').textContent = torchOn ? 'Tắt đèn' : 'Bật đèn'; }).catch(function () { camMsg('Máy này không bật được đèn từ trình duyệt'); });
+};
 $('vidFile').onchange = async function () {
   var f = this.files[0]; this.value = ''; if (!f) return; stopCam(); vidMode = true;
   vid.srcObject = null; vid.src = URL.createObjectURL(f); vid.muted = true; vid.playbackRate = 1;
@@ -1243,6 +1293,7 @@ $('vidFile').onchange = async function () {
 function stopCam() {
   if (timer) clearInterval(timer); timer = null;
   if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; vid.srcObject = null;
+  torchOn = false; $('camTorch').textContent = 'Bật đèn'; $('camTorch').style.display = 'none';
   if (vidMode) { try { vid.pause(); } catch (e) {} vid.removeAttribute('src'); vid.load(); vidMode = false; }
   try { if (wakeLock) wakeLock.release(); } catch (e) {} wakeLock = null;
   $('camStart').textContent = 'Bật camera'; $('camShot').disabled = true; var x = ovl.getContext('2d'); x.clearRect(0, 0, ovl.width, ovl.height); camMsg('Camera đang tắt'); $('camLM').textContent = '';
@@ -1256,7 +1307,7 @@ function tick() {
   ovl.width = vid.clientWidth; ovl.height = vid.clientHeight; var ox = ovl.getContext('2d'); ox.clearRect(0, 0, ovl.width, ovl.height);
   // anh video hien thi theo kieu contain
   var sc = Math.min(ovl.width / w, ovl.height / h), offx = (ovl.width - w * sc) / 2, offy = (ovl.height - h * sc) / 2;
-  if (!f) { missN++; if (missN >= 2) { stable = 0; prev = null; } lostN++; if (lostN >= 2) cooling = false; camMsg(cooling ? 'Đã chấm xong. Đưa phiếu tiếp theo vào' : 'Chưa thấy đủ 4 ô vuông đen ở góc phiếu'); $('camLM').textContent = 'Góc: chưa đủ'; return; }
+  if (!f) { missN++; if (missN >= 2) { stable = 0; prev = null; } lostN++; if (lostN >= 2) cooling = false; camMsg(cooling ? 'Đã chấm xong. Đưa phiếu tiếp theo vào' : 'Chưa thấy đủ 4 ô vuông đen ở góc phiếu. Để trọn tờ phiếu trong khung, đủ sáng, không che góc'); $('camLM').textContent = 'Góc: chưa đủ'; return; }
   lostN = 0; missN = 0; $('camLM').textContent = 'Góc: 4/4';
   var P = f.pts.map(function (p) { return [p[0] / k * sc + offx, p[1] / k * sc + offy]; });
   ox.strokeStyle = cooling ? '#2e9d4f' : '#ffd400'; ox.lineWidth = 4; ox.beginPath(); P.forEach(function (p, i) { i ? ox.lineTo(p[0], p[1]) : ox.moveTo(p[0], p[1]); }); ox.closePath(); ox.stroke();
@@ -1281,6 +1332,7 @@ function capture(auto) {
       var img = bitmapToImg(vid, vid.videoWidth, vid.videoHeight);
       if (auto && !OMR.readSheetProbe(img)) { camMsg('Chưa thấy rõ đủ 4 góc, giữ yên và đủ sáng hơn'); stable = 0; setTimeout(function () { busy = false; }, 1200); return; }
       var r = addResult(img, 'camera');
+      if (auto && r.err) { st.results.pop(); st.nextId--; save(); stable = 0; camMsg('Chưa chấm được: ' + r.err); setTimeout(function () { busy = false; }, 900); return; }
       if (auto && !r.err && sameAsLast(r)) { st.results.pop(); st.nextId--; save(); cooling = true; stable = 0; camMsg('Phiếu này vừa chấm rồi. Đưa phiếu tiếp theo vào'); busy = false; return; }
       lastDark = r.dark || null; lastAt = Date.now(); lastId = r.id;
       beep(!r.err && !!r.grade); renderLast(); renderTable(); camCount();
